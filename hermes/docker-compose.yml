@@ -1,14 +1,48 @@
 services:
+  hermes-src:
+    image: alpine/git:latest
+    pull_policy: always
+    container_name: hermes-src
+    environment:
+      HERMES_REPO: ${HERMES_REPO:-https://github.com/NousResearch/hermes-agent.git}
+      HERMES_REF: ${HERMES_REF:-main}
+      HERMES_UID: ${UID:-1000}
+      HERMES_GID: ${GID:-1000}
+    volumes:
+      - hermes-agent-git-src:/src
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        git config --global --add safe.directory /src
+        if [ ! -d /src/.git ]; then
+          git init /src
+        fi
+        if git -C /src remote get-url origin >/dev/null 2>&1; then
+          git -C /src remote set-url origin "$$HERMES_REPO"
+        else
+          git -C /src remote add origin "$$HERMES_REPO"
+        fi
+        git -C /src fetch --depth 1 origin "$$HERMES_REF"
+        git -C /src reset --hard FETCH_HEAD
+        find /src/docker -type f -exec chmod +x {} +
+        chown -R "$$HERMES_UID:$$HERMES_GID" /src
+    restart: "no"
+    networks:
+      - infra-net
+
   hermes-agent:
-    image: nousresearch/hermes-agent:latest
+    image: nousresearch/hermes-agent:stable
     pull_policy: always
     container_name: hermes-agent
+    depends_on:
+      hermes-src:
+        condition: service_completed_successfully
     command: gateway run
     ports:
       - "127.0.0.1:8642:8642"
     volumes:
       - hermes-home:/home/hermes/.hermes
-      - hermes-agent-src:/opt/hermes
+      - hermes-agent-git-src:/opt/hermes
     environment:
       - HERMES_HOME=/home/hermes/.hermes
       - HERMES_UID=${UID:-1000}
@@ -17,6 +51,7 @@ services:
       - OMNIROUTE_API_KEY=${OMNIROUTE_API_KEY}
       - OPENAI_API_BASE=http://omniroute:20129/v1
       - OPENAI_API_KEY=${OMNIROUTE_API_KEY}
+      - S6_PROFILE_GATEWAY_SCANDIR=/run/hermes-service
 #    healthcheck:
 #        test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8642/ || wget -qO- http://127.0.0.1:8642/ || exit 1"]
 #        interval: 30s
@@ -32,7 +67,10 @@ services:
     pull_policy: always
     container_name: hermes-webui
     depends_on:
-      - hermes-agent
+      hermes-src:
+        condition: service_completed_successfully
+      hermes-agent:
+        condition: service_started
 #    ports:
 #      - "127.0.0.1:4545:8787"
     labels:
@@ -45,7 +83,7 @@ services:
 
     volumes:
       - hermes-home:/home/hermeswebui/.hermes
-      - hermes-agent-src:/home/hermeswebui/.hermes/hermes-agent:ro
+      - hermes-agent-git-src:/home/hermeswebui/.hermes/hermes-agent:ro
       - ${HERMES_PERSIST_DIR}/workspace:/workspace
       - ${HERMES_PERSIST_DIR}/wiki:/wiki
     environment:
@@ -81,4 +119,4 @@ volumes:
       type: none
       o: bind
       device: ${HERMES_PERSIST_DIR}
-  hermes-agent-src:
+  hermes-agent-git-src:
