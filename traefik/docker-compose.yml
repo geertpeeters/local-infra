@@ -1,24 +1,31 @@
-# docker-compose.yml
-version: "3.9"
+# traefik/docker-compose.yml
+# Let op: geen 'version:' key meer, die is deprecated sinds Compose v2 en geeft
+# alleen een waarschuwing.
 
 services:
   traefik:
-    image: traefik:v3.6
+    image: traefik:latest
+    container_name: traefik
     restart: unless-stopped
     command:
       - "--configFile=/traefik.yml"
       - "--docker.apiVersion=1.40"   # forces Traefik to use API 1.40
-    environment:
-      - DOCKER_API_VERSION=1.40      # optional but harmless
+      - "--ping"
     ports:
-      - "80:80"          # HTTP entrypoint
-      - "443:443"        # HTTPS entrypoint (keep for later TLS)
-      - "8083:8080"      # Dashboard moved to host port 8083
+      - "80:80"                      # HTTP entrypoint
+      - "443:443"                    # HTTPS entrypoint (keep for later TLS)
+      - "127.0.0.1:8083:8080"        # dashboard alleen op localhost, geen auth
     volumes:
       - ./traefik.yml:/traefik.yml:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
       - infra-net
+#    healthcheck:
+#        test: ["CMD", "traefik", "healthcheck", "--ping"]
+#        interval: 30s
+#        timeout: 5s
+#        retries: 3
+#        start_period: 10s
 
 
 networks:
